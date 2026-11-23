@@ -122,6 +122,11 @@ describe('Dockerfile runtime contract', () => {
     expect(dockerfile).toContain('COPY --from=build /src/templates')
     expect(dockerfile).not.toContain('src/workspaces/templates')
     expect(dockerfile).not.toContain('fix-pty-perms.mjs')
+    // `.dockerignore` already removes apps/desktop and apps/landing manifests;
+    // Turborepo fails if `--filter=!<pkg>` names a workspace absent from context.
+    expect(dockerfile).toContain('turbo run build --filter=!./packages/uta-broker-*')
+    expect(dockerfile).not.toContain('--filter=!@traderalice/landing')
+    expect(dockerfile).not.toContain('--filter=!@traderalice/desktop')
     expect(compose).toContain('stop_grace_period: 30s')
     expect(compose).toContain('max-size: "10m"')
     expect(compose).toContain('max-file: "3"')

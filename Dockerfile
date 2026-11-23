@@ -43,7 +43,7 @@ RUN pnpm install --frozen-lockfile
 # `.dockerignore` removes `apps/desktop` and `apps/landing`, so neither Electron
 # nor the Next.js marketing site is discovered as a workspace in this server build.
 COPY . .
-RUN pnpm exec turbo run build --filter=!@traderalice/landing --filter=!@traderalice/desktop --filter=!./packages/uta-broker-* \
+RUN pnpm exec turbo run build --filter=!./packages/uta-broker-* \
     && pnpm exec tsup src/main.ts --format esm
 
 # Produce three dependency closures instead of pruning the whole workspace.
