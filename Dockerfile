@@ -17,17 +17,15 @@ WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11.7.0 --activate
 
 # Cache-friendly: copy only manifests first so the dep-resolution layer
-# stays warm across source-only changes. The postinstall helper joins this layer
-# because the root postinstall hook (`fix-pty-perms.mjs`) runs at the end
-# of `pnpm install` and must already exist on disk.
+# stays warm across source-only changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY patches/ patches/
-COPY scripts/fix-pty-perms.mjs ./scripts/fix-pty-perms.mjs
 COPY packages/cli/package.json packages/cli/
 COPY packages/guardian-runtime/package.json packages/guardian-runtime/
 COPY packages/connector-protocol/package.json packages/connector-protocol/
 COPY packages/ibkr/package.json packages/ibkr/
 COPY packages/opentypebb/package.json packages/opentypebb/
+COPY packages/update-lifecycle/package.json packages/update-lifecycle/
 COPY packages/uta-protocol/package.json packages/uta-protocol/
 COPY packages/uta-broker-alpaca/package.json packages/uta-broker-alpaca/
 COPY packages/uta-broker-ccxt/package.json packages/uta-broker-ccxt/
@@ -40,13 +38,13 @@ COPY ui/package.json ui/
 
 RUN pnpm install --frozen-lockfile
 
-# Source + build. Mirrors root `pnpm build` (turbo: workspace packages + UI
+# Source + build. Mirrors root `pnpm build:server` (turbo: workspace packages + UI
 # Vite build + optional services, then `tsup` bundles Alice into `dist/main.js`).
-# `.dockerignore` removes `apps/desktop`, so Electron is not a discovered
-# workspace and cannot trigger a late dependency install in this server build.
+# `.dockerignore` removes `apps/desktop` and `apps/landing`, so neither Electron
+# nor the Next.js marketing site is discovered as a workspace in this server build.
 COPY . .
-RUN pnpm exec turbo run build --filter=!./packages/uta-broker-* \
-    && pnpm exec tsup src/main.ts --format esm --dts
+RUN pnpm exec turbo run build --filter=!@traderalice/landing --filter=!@traderalice/desktop --filter=!./packages/uta-broker-* \
+    && pnpm exec tsup src/main.ts --format esm
 
 # Produce three dependency closures instead of pruning the whole workspace.
 # A workspace-wide production prune would retain the optional Broker Pack
@@ -111,7 +109,7 @@ COPY --from=build /src/services/uta/dist          ./services/uta/dist
 COPY --from=build /src/services/connector/dist    ./services/connector/dist
 COPY --from=build /src/ui/dist                    ./ui/dist
 COPY --from=build /src/default                    ./default
-COPY --from=build /src/src/workspaces/templates   ./src/workspaces/templates
+COPY --from=build /src/templates                  ./templates
 # Workspace CLI launchers and their sibling payload are runtime resources just
 # like templates. Keep the image-owned directory intact for `cliBinPath()`, and
 # install the same self-contained launcher set into /usr/local/bin. Debian login

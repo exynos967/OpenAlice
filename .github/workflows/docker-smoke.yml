@@ -26,6 +26,7 @@ on:
       - "packages/connector-protocol/**"
       - "packages/**"
       - "default/**"
+      - "templates/**"
   push:
     # Dev-targeted PRs provide integration coverage. Keep direct push smoke on
     # master so routine serial merges do not duplicate the expensive image job.
@@ -52,6 +53,7 @@ on:
       - "packages/connector-protocol/**"
       - "packages/**"
       - "default/**"
+      - "templates/**"
 
 permissions:
   contents: read

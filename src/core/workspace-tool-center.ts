@@ -43,6 +43,7 @@ import type {
   TemplateUpgradePlan,
   TemplateUpgradeResult,
 } from '../workspaces/template-upgrade.js'
+import type { OrchestrationManager } from '../workspaces/orchestration/index.js'
 
 export type WorkspaceConversationTarget =
   | { kind: 'resume'; resumeId: string }
@@ -139,11 +140,25 @@ export type WorkspaceConversationAskResult =
       readonly workspace: string
       readonly agent: string
       readonly resolution: Exclude<WorkspaceConversationResolution, { mode: 'unavailable' }>
+      readonly deduplicated?: boolean
     }
   | {
       readonly status: 'unavailable'
       readonly resolution: Extract<WorkspaceConversationResolution, { mode: 'unavailable' }>
     }
+
+export interface WorkspaceConversationMailboxItem {
+  readonly id: string
+  readonly taskId: string
+  readonly resumeId: string
+  readonly workspaceId: string
+  readonly agent: string
+  readonly status: 'done' | 'failed' | 'interrupted'
+  readonly assistantText: string | null
+  readonly error?: string
+  readonly durationMs?: number
+  readonly createdAt: number
+}
 
 export interface WorkspaceConversationControl {
   /** Follow the live Issue ownership policy, including first-owner recruitment. */
@@ -165,6 +180,14 @@ export interface WorkspaceConversationControl {
     /** Optional business reverse link persisted with the dispatched task. */
     readonly subject?: HeadlessInquirySubject
   }): Promise<WorkspaceConversationAskResult>
+  check?(input: {
+    readonly recipientResumeId?: string
+    readonly workspaceId?: string
+  }): Promise<WorkspaceConversationMailboxItem[]>
+  ackTasks?(input: {
+    readonly recipientResumeId: string
+    readonly taskIds: readonly string[]
+  }): Promise<void>
   read(taskId: string): Promise<WorkspaceConversationTask | null>
 }
 
@@ -237,6 +260,8 @@ export interface WorkspaceToolContext {
   /** Embedded provenance-aware headless conversation control; never routes
    * through the public HTTP API. */
   conversation?: WorkspaceConversationControl
+  /** Orca-grade worker orchestration control plane. Backed by WorkspaceService.orchestration. */
+  orchestration?: OrchestrationManager
   /** Agent-INVISIBLE run provenance, resolved server-side from the
    *  `x-openalice-run` header by the MCP / CLI route (never supplied by the
    *  agent). Factories pass it through to call sites (e.g. inbox_push →
@@ -265,6 +290,61 @@ export interface WorkspaceToolContext {
     readonly resumeId: string
     readonly displayName: string | null
   }) => Promise<{ resumeId: string; displayName?: string }>
+  /** Session control plane — inspect, interrupt, reconfigure, and change
+   * presence of product Sessions. Backed by the live WorkspaceService at the
+   * CLI/MCP build sites; absent in unit tests and older embedders. */
+  sessionControl?: {
+    show(resumeId: string): Promise<Record<string, unknown> | null>
+    interrupt(resumeId: string): Promise<{ resumeId: string; stopped: boolean }>
+    configure(input: {
+      resumeId: string
+      credential?: string
+      credentialSource?: 'native'
+      model?: string
+      effort?: string
+    }): Promise<{ resumeId: string; agent: string; runtime: unknown }>
+    setPresence(input: { resumeId: string; presence: 'active' | 'deleted' }): Promise<{ resumeId: string; presence: string }>
+    unreadCount(resumeId: string): number
+  }
+  /** Headless-run observability plane (read-only, agentSessionId never leaks). */
+  headlessControl?: {
+    list(input: {
+      wsId?: string
+      status?: HeadlessTaskStatus
+      limit?: number
+    }): {
+      tasks: unknown[]
+      summary: { done: number; needsAttention: number }
+      capacity: { running: number; limit: number }
+    }
+    show(taskId: string): Record<string, unknown> | null
+    logs(taskId: string, tailBytes?: number): Promise<Record<string, unknown> | null>
+  }
+  /** Scheduled Workspace Issue snapshot (next due times). */
+  scheduleControl?: {
+    list(wsId?: string): Promise<unknown>
+  }
+  /** Workspace default AI runtime settings control plane (.alice/settings.json). */
+  workspaceRuntimeControl?: {
+    get(input: {
+      readonly wsId?: string
+      readonly harness?: 'chat' | 'autoquant' | 'prediction'
+      readonly mode?: 'interactive' | 'headless'
+      readonly agent?: string
+    }): Promise<Record<string, unknown>>
+    set(input: {
+      readonly wsId?: string
+      readonly harness?: 'chat' | 'autoquant' | 'prediction'
+      readonly mode?: 'interactive' | 'headless' | 'both'
+      readonly agent?: string
+      readonly credential?: string
+      readonly credentialSource?: 'native'
+      readonly model?: string
+      readonly clearModel?: boolean
+      readonly effort?: string
+      readonly clearEffort?: boolean
+    }): Promise<Record<string, unknown>>
+  }
 }
 
 // ==================== Factory shape ====================

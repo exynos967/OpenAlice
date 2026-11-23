@@ -3,7 +3,23 @@ import type { ReactNode } from 'react'
 // ==================== Shared class constants ====================
 
 export const inputClass =
-  'oa-field-control h-8 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1.5 font-sans text-[13px] leading-[18px] text-foreground outline-none transition-[border-color,background-color,box-shadow] duration-[var(--motion-fast)] [transition-timing-function:var(--motion-ease-out)] placeholder:text-muted-foreground motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50'
+  'oa-field-control h-8 w-full min-w-0 rounded-md border border-input bg-background px-3 py-1.5 font-sans text-[13px] leading-[18px] text-foreground outline-none transition-[border-color,background-color,box-shadow] duration-[var(--motion-fast)] [transition-timing-function:var(--motion-ease-out)] placeholder:text-muted-foreground motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 user-invalid:border-destructive'
+
+/**
+ * Guards custom Enter handlers against CJK IME candidate confirmation.
+ * Checks both `nativeEvent.isComposing` and keyCode 229 (Safari WebKit 165004
+ * dispatches keydown after compositionend with keyCode 229).
+ */
+export function isImeComposing(event: {
+  nativeEvent: { isComposing?: boolean; keyCode?: number }
+  keyCode?: number
+}): boolean {
+  return Boolean(
+    event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.keyCode === 229,
+  )
+}
 
 // ==================== Settings scroll area ====================
 
@@ -76,9 +92,9 @@ export function ConfigSection({
     <section
       id={id}
       aria-labelledby={titleId}
-      className={`min-w-0 border-b border-border/60 py-5 last:border-b-0 ${className}`}
+      className={`oa-config-section min-w-0 border-b border-border/60 py-5 last:border-b-0 ${className}`}
     >
-      <div className="mb-3 min-w-0">
+      <div className="oa-section-heading mb-3 min-w-0">
         <h3
           id={titleId}
           tabIndex={focusableTitle ? -1 : undefined}

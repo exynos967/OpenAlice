@@ -442,6 +442,11 @@ try {
   }, 201)
   const workspaceId = created?.workspace?.id
   if (typeof workspaceId !== 'string' || !workspaceId) throw new Error('workspace create response omitted workspace.id')
+  if (created?.workspace?.activationState && created.workspace.activationState !== 'active') {
+    await fetchJson(baseUrl, `/api/workspaces/${encodeURIComponent(workspaceId)}/activate`, {
+      method: 'POST',
+    })
+  }
   console.log(`[docker-smoke] Workspace created: ${workspaceId}`)
 
   const session = await fetchJson(baseUrl, `/api/workspaces/${workspaceId}/sessions/spawn`, {

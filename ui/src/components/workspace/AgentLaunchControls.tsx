@@ -1,3 +1,5 @@
+import { ModelIdentity } from '../ModelIdentity'
+import { modelDisplayName, modelManufacturer } from '../../lib/modelIdentity'
 import {
   type ReactNode,
   forwardRef,
@@ -13,14 +15,15 @@ import {
   AlertTriangle,
   BrainCircuit,
   ChevronDown,
-  Cpu,
   Info,
   KeyRound,
+  Search,
   Settings2,
+  X,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { inputClass } from '@/components/form'
+import { inputClass, isImeComposing } from '@/components/form'
 import { SelectionCheckIcon } from '@/components/ui/selection-check-icon'
 import {
   Dialog,
@@ -128,7 +131,7 @@ function AgentLaunchModelEditor({
     if (next !== (config.launchModel ?? '')) config.selectModel(next || null)
   }
   const defaultLabel = config.defaultModel
-    ? t('chatLanding.defaultModelValue', { model: config.defaultModel })
+    ? t('chatLanding.defaultModelValue', { model: modelDisplayName(config.defaultModel, config.modelOptions.find((model) => model.id === config.defaultModel)?.label) })
     : t('chatLanding.runtimeDefaultModel')
   const contextLabel = config.aiDetails?.contextWindow
     ? t('chatLanding.contextSummary', {
@@ -138,7 +141,7 @@ function AgentLaunchModelEditor({
 
   return (
     <label className={`relative inline-flex min-w-0 items-center rounded-md bg-muted text-[11px] leading-[15px] text-muted-foreground focus-within:ring-1 focus-within:ring-primary/50 ${labeled ? 'min-h-12 w-full max-w-none sm:w-auto sm:max-w-[220px]' : 'min-h-8 max-w-[220px]'}`}>
-      <Cpu className={`pointer-events-none absolute left-2.5 h-3 w-3 shrink-0 ${labeled ? 'top-6' : ''}`} />
+      <AIProviderIcon vendor={modelManufacturer(draft || config.defaultModel || '', config.credential?.vendor)} className={`pointer-events-none absolute left-2.5 h-3 w-3 shrink-0 ${labeled ? 'top-6' : ''}`} />
       {labeled && (
         <span className="pointer-events-none absolute left-2.5 top-1.5 text-[9.5px] font-medium text-muted-foreground">
           {t('chatLanding.modelField')}
@@ -150,7 +153,10 @@ function AgentLaunchModelEditor({
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'Enter') {
+            if (isImeComposing(event)) return
+            event.currentTarget.blur()
+          }
           if (event.key === 'Escape') {
             setDraft(config.launchModel ?? '')
             event.currentTarget.blur()
@@ -163,7 +169,7 @@ function AgentLaunchModelEditor({
       />
       <datalist id={listId}>
         {config.modelOptions.map((model) => (
-          <option key={model.id} value={model.id}>{model.label}</option>
+          <option key={model.id} value={model.id}>{modelDisplayName(model.id, model.label)}</option>
         ))}
       </datalist>
     </label>
@@ -229,7 +235,7 @@ function AgentLaunchAccessItems({ config, onConfigureProvider }: {
           <span className="min-w-0 flex-1">
             <span className="block truncate">{t('chatLanding.workspaceAiAccess')}</span>
             {config.detectedCredential.model && (
-              <span className="block truncate text-[10px] text-muted-foreground">{config.detectedCredential.model}</span>
+              <ModelIdentity model={config.detectedCredential.model} vendor={config.credential?.vendor} className="text-[10px] text-muted-foreground" />
             )}
           </span>
           {config.accessMode === 'auto' && <SelectionCheckIcon />}
@@ -268,7 +274,7 @@ function AgentLaunchAccessItems({ config, onConfigureProvider }: {
               </span>
             </span>
             {credential.resolvedModel && (
-              <span className="max-w-[100px] shrink-0 truncate text-[10px] text-muted-foreground">{credential.resolvedModel}</span>
+              <ModelIdentity model={credential.resolvedModel} vendor={credential.vendor} className="max-w-[100px] text-[10px] text-muted-foreground" />
             )}
             {active && <SelectionCheckIcon />}
           </DropdownMenuItem>
@@ -284,6 +290,18 @@ function AgentLaunchAccessItems({ config, onConfigureProvider }: {
       </DropdownMenuItem>
     </DropdownMenuGroup>
   )
+}
+
+function matchesModelQuery(
+  model: { id: string; label?: string },
+  normalizedQuery: string,
+  vendor?: string | null,
+): boolean {
+  if (!normalizedQuery) return true
+  const display = modelDisplayName(model.id, model.label)
+  const manufacturer = modelManufacturer(model.id, vendor) ?? ''
+  const haystack = `${model.id} ${model.label ?? ''} ${display} ${manufacturer}`.toLowerCase()
+  return normalizedQuery.split(/\s+/).every((token) => haystack.includes(token))
 }
 
 function AgentLaunchInferenceMenu({
@@ -303,7 +321,9 @@ function AgentLaunchInferenceMenu({
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [modelQuery, setModelQuery] = useState('')
   useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  useEffect(() => { if (!open) setModelQuery('') }, [open])
   const pendingCustomModelRef = useRef(false)
   const [customModelOpen, setCustomModelOpen] = useState(false)
   const [customModelDraft, setCustomModelDraft] = useState('')
@@ -331,6 +351,7 @@ function AgentLaunchInferenceMenu({
   const resolvedModel = config.launchModel
     ?? config.defaultModel
     ?? t('chatLanding.runtimeDefaultModel')
+  const resolvedModelLabel = config.modelOptions.find((model) => model.id === resolvedModel)?.label
   const modelValue = config.launchModel ?? ''
   const effortValue = config.selectedReasoningEffort ?? ''
   const knownModels = config.modelOptions.filter((model) => model.id !== config.defaultModel)
@@ -338,6 +359,27 @@ function AgentLaunchInferenceMenu({
     && !config.modelOptions.some((model) => model.id === config.launchModel)
     ? config.launchModel
     : null
+  const normalizedModelQuery = modelQuery.trim().toLowerCase()
+  const defaultModelOptionLabel = config.modelOptions.find((model) => model.id === config.defaultModel)?.label
+  const showDefaultModel = !normalizedModelQuery || matchesModelQuery(
+    {
+      id: config.defaultModel ?? t('chatLanding.runtimeDefaultModel'),
+      label: defaultModelOptionLabel ?? t('chatLanding.runtimeDefaultModel'),
+    },
+    normalizedModelQuery,
+    config.credential?.vendor,
+  )
+  const showCustomCurrentModel = customCurrentModel !== null && (
+    !normalizedModelQuery || matchesModelQuery(
+      { id: customCurrentModel },
+      normalizedModelQuery,
+      config.credential?.vendor,
+    )
+  )
+  const filteredKnownModels = useMemo(
+    () => knownModels.filter((model) => matchesModelQuery(model, normalizedModelQuery, config.credential?.vendor)),
+    [config.credential?.vendor, knownModels, normalizedModelQuery],
+  )
 
   const saveCustomModel = () => {
     const model = customModelDraft.trim()
@@ -366,23 +408,7 @@ function AgentLaunchInferenceMenu({
               : 'oa-pressable inline-flex min-h-7 min-w-0 max-w-full items-center gap-1 rounded-lg bg-transparent px-1.5 py-1 text-[12px] leading-[18px] font-medium text-foreground transition-colors hover:bg-muted'}
           />}
         >
-          {access?.icon ?? <Cpu className={settings ? 'h-4 w-4 shrink-0 text-muted-foreground' : 'h-3 w-3 shrink-0 text-muted-foreground'} />}
-          {settings ? (
-            <span className="min-w-0 flex-1">
-              <span className="block text-[10px] font-medium text-muted-foreground">
-                {t('chatLanding.selectModelAndEffort')}
-              </span>
-              <span className="flex min-w-0 items-baseline gap-2 text-sm text-foreground">
-                <span className="min-w-0 truncate font-medium">{resolvedModel}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{resolvedEffort}</span>
-              </span>
-            </span>
-          ) : (
-            <>
-              <span className="min-w-0 max-w-[180px] truncate">{resolvedModel}</span>
-              <span className="min-w-0 truncate text-muted-foreground">{resolvedEffort}</span>
-            </>
-          )}
+          <ModelIdentity model={resolvedModel} label={resolvedModelLabel} vendor={config.credential?.vendor} className={settings ? 'flex-1' : 'max-w-[180px]'} truncate />
           <ChevronDown className={settings ? 'h-4 w-4 shrink-0 opacity-60' : 'h-3 w-3 shrink-0 opacity-60'} />
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -403,44 +429,79 @@ function AgentLaunchInferenceMenu({
               {access.items}
             </DropdownMenuSubContent>
           </DropdownMenuSub>}
-          <DropdownMenuSub>
+          <DropdownMenuSub onOpenChange={(subOpen) => { if (!subOpen) setModelQuery('') }}>
             <DropdownMenuSubTrigger className="min-h-10 px-2.5 py-2 text-[12px]">
               <span className="font-medium">{t('chatLanding.modelField')}</span>
-              <span className="ml-auto max-w-[170px] truncate text-muted-foreground">{resolvedModel}</span>
+              <span className="ml-auto max-w-[170px] truncate text-muted-foreground" title={resolvedModel}>{modelDisplayName(resolvedModel, resolvedModelLabel)}</span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-[300px] max-w-[calc(100vw-2rem)] border border-border/70 bg-secondary p-1.5 shadow-lg ring-0">
               <ModelCatalogStatus catalog={config.modelCatalog} selectedModel={config.launchModel ?? config.defaultModel} />
-              <DropdownMenuRadioGroup
-                className="max-h-64 overflow-y-auto"
-                value={modelValue}
-                onValueChange={(value) => config.selectModel(value ? String(value) : null)}
-              >
-                <DropdownMenuRadioItem value="" closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
-                  {config.defaultModel ? (
-                    <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                      <span className="shrink-0">{t('chatLanding.defaultLabel')}</span>
-                      <span className="min-w-0 truncate text-muted-foreground">{config.defaultModel}</span>
-                    </span>
-                  ) : (
-                    <span className="min-w-0 flex-1 truncate">{t('chatLanding.runtimeDefaultModel')}</span>
+              {knownModels.length > 0 && (
+                <div
+                  className="relative px-1 pb-1.5 pt-0.5"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={modelQuery}
+                    onChange={(event) => setModelQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Escape') event.stopPropagation()
+                    }}
+                    placeholder={t('chatLanding.searchModels')}
+                    aria-label={t('chatLanding.searchModels')}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    className="h-8 w-full rounded-md border border-border/70 bg-background/70 pl-7 pr-7 text-[12px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/40"
+                  />
+                  {modelQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setModelQuery('')}
+                      aria-label={t('common.clear', { defaultValue: 'Clear' })}
+                      className="absolute right-2.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
                   )}
-                </DropdownMenuRadioItem>
-                {customCurrentModel && (
-                  <DropdownMenuRadioItem value={customCurrentModel} closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
-                    <span className="min-w-0 flex-1 truncate">{customCurrentModel}</span>
-                  </DropdownMenuRadioItem>
-                )}
-                {knownModels.map((model) => (
-                  <DropdownMenuRadioItem key={model.id} value={model.id} closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{model.label}</span>
-                      {model.label !== model.id && (
-                        <span className="block truncate text-[10px] text-muted-foreground">{model.id}</span>
-                      )}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+                </div>
+              )}
+              {!showDefaultModel && !showCustomCurrentModel && filteredKnownModels.length === 0 ? (
+                <p className="px-2.5 py-4 text-center text-[12px] text-muted-foreground">
+                  {t('chatLanding.noModelMatches', { query: modelQuery.trim() })}
+                </p>
+              ) : (
+                <DropdownMenuRadioGroup
+                  className="max-h-64 overflow-y-auto"
+                  value={modelValue}
+                  onValueChange={(value) => config.selectModel(value ? String(value) : null)}
+                >
+                  {showDefaultModel && (
+                    <DropdownMenuRadioItem value="" closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
+                      <ModelIdentity
+                        model={config.defaultModel ?? t('chatLanding.runtimeDefaultModel')}
+                        label={defaultModelOptionLabel}
+                        vendor={config.credential?.vendor}
+                        className="flex-1"
+                      />
+                      {config.defaultModel && <span className="shrink-0 text-muted-foreground">{t('chatLanding.defaultLabel')}</span>}
+                    </DropdownMenuRadioItem>
+                  )}
+                  {showCustomCurrentModel && customCurrentModel && (
+                    <DropdownMenuRadioItem value={customCurrentModel} closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
+                      <ModelIdentity model={customCurrentModel} vendor={config.credential?.vendor} className="flex-1" />
+                    </DropdownMenuRadioItem>
+                  )}
+                  {filteredKnownModels.map((model) => (
+                    <DropdownMenuRadioItem key={model.id} value={model.id} closeOnClick={false} className="min-h-9 px-2.5 pr-8 text-[12px]">
+                      <ModelIdentity model={model.id} label={model.label} vendor={config.credential?.vendor} className="flex-1" />
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="min-h-9 px-2.5 text-[12px]"
@@ -490,6 +551,7 @@ function AgentLaunchInferenceMenu({
           </DialogHeader>
           <ModelCombobox
             value={customModelDraft}
+            vendor={config.credential?.vendor}
             suggestions={config.modelOptions}
             onChange={setCustomModelDraft}
             ariaLabel={t('chatLanding.customModelId')}
